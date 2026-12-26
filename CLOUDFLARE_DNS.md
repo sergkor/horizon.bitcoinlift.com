@@ -1,8 +1,6 @@
 # Move bitcoinlift.com to GitHub Pages with Cloudflare DNS
 
-Do this after the site works at https://sergkor.github.io/horizon.bitcoinlift.com/.
-
-> **Warning:** bitcoinlift.com currently serves a WordPress site (checked December 26, 2026). These steps take it offline. Back it up first, or use a subdomain instead.
+Done on December 26, 2026: bitcoinlift.com now serves this site instead of WordPress. Kept for reference.
 
 ## 1. Claim the domain in GitHub
 
