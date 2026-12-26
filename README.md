@@ -2,7 +2,7 @@
 
 A crypto news service built on [Horizon](https://github.com/Thysrael/Horizon) by Thysrael (MIT, see [LICENSE](LICENSE)). Four times a day it collects crypto news, has Claude filter, deduplicate and summarize it, publishes the briefing to GitHub Pages, and posts it to Telegram. Horizon's own README follows below.
 
-It runs on your own computer, so the API keys never leave it. GitHub only hosts the site: each pushed briefing triggers the **Deploy Pages** workflow, which needs no secrets.
+It runs on your own computer or server, so the API keys never go to GitHub. GitHub only hosts the site: each pushed briefing triggers the **Deploy Pages** workflow, which needs no secrets.
 
 **Setup you must do by hand**
 
@@ -19,7 +19,7 @@ It runs on your own computer, so the API keys never leave it. GitHub only hosts 
 .venv/bin/python -m scripts.run_digest --once    # publish one briefing now
 ```
 
-Each run writes a briefing, commits and pushes it to `main`, waits until its page is live, and posts it to Telegram. If a step fails, the next run finishes it first. The schedule works only while the script is running and the computer is awake; a run missed during sleep starts after it wakes. On a Mac, put `caffeinate -i` in front of the command to prevent idle sleep.
+Each run writes a briefing, commits and pushes it to `main`, waits until its page is live, and posts it to Telegram. If a step fails, the next run finishes it first. The schedule works only while the script is running and the computer is awake; a run missed during sleep starts after it wakes. On a Mac, put `caffeinate -i` in front of the command to prevent idle sleep. To run it on a server instead, see [VPS_UBUNTU.md](VPS_UBUNTU.md).
 
 The script must be on `main`. It leaves uncommitted edits alone, but pushes any commits you have made there.
 
