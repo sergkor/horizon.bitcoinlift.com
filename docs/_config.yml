@@ -10,11 +10,24 @@ timezone: UTC
 future: true # Allow future posts to be published
 plugins:
   - jekyll-feed
+  - jekyll-redirect-from
 feed:
   path: feed.xml
 exclude:
   - ".github"
   - "node_modules"
+  # Horizon's own documentation is not part of the news site.
+  - i18n
+  - agent-skill.md
+  - chatgpt.md
+  - configuration.md
+  - extractors.md
+  - horizon-hub-design.md
+  - profiles.md
+  - scoring.md
+  - scrapers.md
+  - twitter-cookies.md
+  - upgrading.md
 
 defaults:
   - scope:

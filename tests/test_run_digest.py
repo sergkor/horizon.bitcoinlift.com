@@ -62,7 +62,7 @@ def test_run_pushes_then_waits_then_posts(repo):
     sh(repo.root, "add", "staged.txt")
     rd.run_once()
 
-    assert repo.events == ["generate", f"https://example.com/briefings/{SLUG}/", "telegram"]
+    assert repo.events == ["generate", f"https://example.com/news/{SLUG}/", "telegram"]
     pushed = sh(repo.remote, "ls-tree", "-r", "--name-only", "main").splitlines()
     assert "data/telegram_state.json" in pushed
     # The user's own edits are neither committed nor lost.

@@ -128,7 +128,7 @@ def deliver() -> None:
     slug = pending_briefing()
     if not slug:
         return
-    url = f"{telegram.site_url()}/briefings/{slug}/"
+    url = telegram.page_url(slug)
     log(f"Waiting for {url}")
     wait_until_live(url)
     try:

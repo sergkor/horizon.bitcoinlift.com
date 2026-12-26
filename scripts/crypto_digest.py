@@ -15,6 +15,7 @@ import argparse
 import asyncio
 from collections import Counter
 from datetime import datetime, timedelta, timezone
+import json
 import logging
 import math
 from pathlib import Path
@@ -96,6 +97,12 @@ def is_crypto_story(item: ContentItem) -> bool:
     return bool(CRYPTO_RE.search(f"{item.title}\n{item.content or ''}"))
 
 
+def long_date(moment: datetime) -> str:
+    """For example: December 26, 2026, 18:12 UTC."""
+    moment = moment.astimezone(timezone.utc)
+    return f"{moment:%B} {moment.day}, {moment:%Y, %H:%M} UTC"
+
+
 def url_key(url: str) -> str:
     return encode_digest_url(url.split("#", 1)[0]).rstrip("/")
 
@@ -150,6 +157,10 @@ class CategorySummarizer(DailySummarizer):
     def _profile_id(item: ContentItem) -> str:
         return item.metadata.get("category") or "other"
 
+    def _format_item(self, item: ContentItem, labels: dict, *args, **kwargs) -> str:
+        labels = {**labels, "published_at": long_date(item.published_at)}
+        return super()._format_item(item, labels, *args, **kwargs)
+
 
 class CryptoPublisher(DigestPublisher):
     """Save one briefing per run. Telegram delivery is a separate step."""
@@ -169,20 +180,26 @@ class CryptoPublisher(DigestPublisher):
             self.console.print("No new stories passed the filters; no briefing published.\n")
             return []
         slug = self.now.strftime("%Y-%m-%d-%H%M")
-        label = self.now.strftime("%Y-%m-%d %H:%M UTC")
+        label = long_date(self.now)
         summary = await self.summarizer.generate_summary(items, label, total_fetched, language=LANGUAGE)
         summary = f"# Crypto Digest - {label}\n" + summary.partition("\n")[2]
 
         # The post comes first: Telegram links to it, so a briefing without one must not exist.
         post = save_pages_post(summary, slug, LANGUAGE)
         body = post.read_text(encoding="utf-8").split("---\n\n", 1)[1]
+        # The home page lists these.
+        stories = [
+            {"title": s.title, "summary": s.summary, "published": s.published, "anchor": s.anchor}
+            for s in parse_briefing(summary).items
+        ]
         post.write_text(
             "---\n"
             "layout: default\n"
             f'title: "Crypto Digest: {label}"\n'
             f"date: {self.now.strftime('%Y-%m-%d %H:%M:00 +0000')}\n"
             f"lang: {LANGUAGE}\n"
-            f"permalink: /briefings/{slug}/\n"
+            f"permalink: /news/{slug}/\n"
+            f"stories: {json.dumps(stories)}\n"  # JSON is valid YAML
             "---\n\n" + body,
             encoding="utf-8",
         )

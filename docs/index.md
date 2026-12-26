@@ -1,24 +1,18 @@
 ---
 layout: default
-title: Home
+title: Crypto Digest
 ---
 
-Crypto news from many sources, filtered, deduplicated and summarized by AI four times a day. For information only, not investment advice.
-
-## Briefings
+Crypto news from many sources, filtered, deduplicated and summarized by AI. For information only, not investment advice.
 
 {% comment %} site.posts is sorted newest first. {% endcomment %}
-{% assign days = site.posts | group_by_exp: "post", "post.date | date: '%Y-%m-%d'" %}
+{% assign days = site.posts | group_by_exp: "post", "post.date | date: '%B %-d, %Y'" %}
 {% for day in days %}
-### {{ day.name }}
-
-<ul>
-{%- for post in day.items %}
-  <li><a href="{{ post.url | relative_url }}">{{ post.date | date: "%H:%M" }} UTC</a></li>
-{%- endfor %}
-</ul>
+<h2>{{ day.name }}</h2>
+{% for post in day.items %}{% for story in post.stories %}
+<h3><a href="{{ post.url | relative_url }}#{{ story.anchor }}">{{ story.title | escape }}</a></h3>
+<p>{{ story.summary | escape }}{% if story.published != "" %} <small style="white-space:nowrap">{{ story.published | escape }}</small>{% endif %}</p>
+{% endfor %}{% endfor %}
 {% else %}
-No briefings yet.
+No news yet.
 {% endfor %}
-
-Built with [Horizon](https://github.com/Thysrael/Horizon) (MIT).

@@ -58,7 +58,7 @@ def test_briefing_is_grouped_by_topic_and_readable_by_the_telegram_step(service)
     publish(service, items)
 
     briefing = parse_briefing(Path("data/summaries/horizon-2026-12-26-1205-en.md").read_text())
-    assert briefing.title == "Crypto Digest - 2026-12-26 12:05 UTC"
+    assert briefing.title == "Crypto Digest - December 26, 2026, 12:05 UTC"
     assert [(s.section, s.title, s.summary) for s in briefing.items] == [
         ("Markets", "Story 2", "A & B happened."),
         ("Security", "Story 1", "A & B happened."),
@@ -66,8 +66,14 @@ def test_briefing_is_grouped_by_topic_and_readable_by_the_telegram_step(service)
     ]
     post = Path("docs/_posts/2026-12-26-1205-summary-en.md").read_text()
     assert "date: 2026-12-26 12:05:00 +0000\n" in post
-    assert "permalink: /briefings/2026-12-26-1205/\n" in post
+    assert "permalink: /news/2026-12-26-1205/\n" in post
     assert post.count("{% raw %}") == 1 and "Story 1" in post
+    assert 'title: "Crypto Digest: December 26, 2026, 12:05 UTC"\n' in post
+    stories = next(line for line in post.splitlines() if line.startswith("stories: "))
+    assert json.loads(stories.removeprefix("stories: "))[0] == {
+        "title": "Story 2", "summary": "A & B happened.",
+        "published": "December 26, 2026, 12:03 UTC", "anchor": "item-markets-1",
+    }
 
 
 def test_no_stories_publishes_nothing(service):

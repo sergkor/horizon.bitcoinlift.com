@@ -27,7 +27,7 @@ MARKDOWN = r"""# Crypto Digest - 2026-12-26 12:05 UTC
 
 Fees fell \*10%\* &amp; blocks &lt; 2s.
 
-rss · CoinDesk · Dec 26, 12:00
+rss · CoinDesk · December 26, 2026, 12:00 UTC · [Discussion](https://example.com/d)
 
 **Background**: Not for Telegram.
 
@@ -54,7 +54,7 @@ class Checker(HTMLParser):
         self.stack = []
 
     def handle_starttag(self, tag, attrs):
-        assert tag in {"a", "b"}
+        assert tag in {"a", "b", "i"}
         self.stack.append(tag)
 
     def handle_endtag(self, tag):
@@ -78,8 +78,9 @@ def test_parses_rendered_briefing():
     assert briefing.title == "Crypto Digest - 2026-12-26 12:05 UTC"
     assert briefing.items == [
         tg.Story("Ethereum & L2", "Geth 1.0 [beta] <fast> & safe",
-                 "https://example.com/a?x=1&y=2", "Fees fell *10%* & blocks < 2s."),
-        tg.Story("Security", "Exchange hacked", "https://example.com/b", ""),
+                 "https://example.com/a?x=1&y=2", "Fees fell *10%* & blocks < 2s.",
+                 "December 26, 2026, 12:00 UTC", "item-ethereum-l2-1"),
+        tg.Story("Security", "Exchange hacked", "https://example.com/b", "", anchor="item-security-1"),
     ]
 
 
@@ -114,8 +115,8 @@ def test_splits_only_between_items():
     assert all(tg.text_length(message) <= 4096 for message in messages)
     for item in items:
         assert sum(tg.render_story(item, with_section=False) in message for message in messages) == 1
-    assert messages[-1].endswith(f'<a href="{URL}">Read the full briefing</a>')
-    assert sum("Read the full briefing" in message for message in messages) == 1
+    assert messages[-1].endswith(f'<a href="{URL}">Read more</a>')
+    assert sum("Read more" in message for message in messages) == 1
     assert sum("<b>MARKETS</b>" in message for message in messages) == 1
 
 
@@ -127,6 +128,14 @@ def test_oversized_item_is_shortened_without_breaking_markup(filler):
     assert text.endswith("…")
     assert_valid_html(text)
     assert html.escape(html.unescape(text.split("\n")[-1])) == text.split("\n")[-1]
+
+
+def test_time_ends_the_story_and_survives_shortening():
+    text = tg.render_story(tg.Story("X", "T", "https://example.com/", "& " * 5000, "December 26, 2026, 12:00 UTC"),
+                           with_section=True)
+    assert text.endswith("…\n<i>December 26, 2026, 12:00 UTC</i>")
+    assert tg.text_length(text) <= 4096
+    assert_valid_html(text)
 
 
 def test_length_counts_utf16_units():
@@ -188,7 +197,7 @@ def test_publishes_once(channel):
     assert len(channel.requests) == 1
     assert channel.requests[0]["chat_id"] == "-100"
     assert channel.requests[0]["parse_mode"] == "HTML"
-    assert "https://example.com/repo/briefings/2026-12-26-1205/" in channel.requests[0]["text"]
+    assert "https://example.com/repo/news/2026-12-26-1205/" in channel.requests[0]["text"]
     assert json.loads(tg.STATE.read_text()) == {"last_published": NAME}
 
 
@@ -247,7 +256,7 @@ def test_dry_run_needs_no_credentials_and_sends_nothing(channel, monkeypatch, ca
     monkeypatch.delenv("TELEGRAM_BOT_TOKEN")
     monkeypatch.delenv("TELEGRAM_CHAT_ID")
     tg.publish(dry_run=True)
-    assert "Read the full briefing" in capsys.readouterr().out
+    assert "Read more" in capsys.readouterr().out
     assert channel.requests == []
     assert not tg.STATE.exists()
 

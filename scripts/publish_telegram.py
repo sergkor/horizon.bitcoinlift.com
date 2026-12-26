@@ -35,6 +35,8 @@ BRIEFING_NAME = re.compile(r"horizon-(\d{4}-\d{2}-\d{2}-\d{4})-en\.md")
 _SECTION = re.compile(r"## (.+)")
 _ITEM = re.compile(r"### \[((?:\\.|[^\\\]])+)\]\((https?://\S+)\)(?: .*)?")
 _SOURCE_LINE = re.compile(r"[a-z\\_]+ · ")
+_ANCHOR = re.compile(r'<a id="([^"]+)"></a>')
+_PUBLISHED = re.compile(r" · ([A-Z][a-z]+ \d{1,2}, \d{4}, \d\d:\d\d UTC)")
 _MARKDOWN_ESCAPE = re.compile(r"\\([\\`*_{}\[\]<>()#+!|.-])")
 
 
@@ -48,6 +50,8 @@ class Story:
     title: str
     url: str
     summary: str
+    published: str = ""
+    anchor: str = ""
 
 
 @dataclass
@@ -70,18 +74,22 @@ def parse_briefing(markdown: str) -> Briefing:
     """Read titles, links and main summaries from a rendered briefing."""
     lines = markdown.splitlines()
     briefing = Briefing(title=_plain(lines[0].removeprefix("# ")) if lines else "")
-    section = ""
+    section = anchor = ""
     story = None  # the item whose summary is being read
     for line in lines[1:]:
         if line.startswith("### "):
             match = _ITEM.fullmatch(line)
             if not match:
                 raise PublishError(f"Unrecognized item heading in briefing: {line[:120]}")
-            story = Story(section, _plain(match[1]), html.unescape(match[2]), "")
+            story = Story(section, _plain(match[1]), html.unescape(match[2]), "", anchor=anchor)
             briefing.items.append(story)
         elif match := _SECTION.fullmatch(line):
             section, story = _plain(match[1]), None
+        elif match := _ANCHOR.fullmatch(line):
+            anchor = match[1]
         elif _SOURCE_LINE.match(line) or line == "---":
+            if story and (match := _PUBLISHED.search(line)):
+                story.published = match[1]
             story = None  # the summary ends at the source line
         elif story and line.strip():
             story.summary = f"{story.summary} {_plain(line)}".strip()
@@ -102,17 +110,18 @@ def render_story(story: Story, *, with_section: bool, limit: int = MESSAGE_LIMIT
     heading = f"<b>{html.escape(story.section.upper())}</b>\n\n" if with_section and story.section else ""
     title = html.escape(_shorten(story.title, TITLE_LIMIT))
     heading += f'<b><a href="{html.escape(story.url)}">{title}</a></b>'
-    if text_length(heading) > limit:
+    ending = f"\n<i>{html.escape(story.published)}</i>" if story.published else ""
+    if text_length(heading + ending) > limit:
         raise PublishError(f"Item link is too long for a Telegram message: {story.title[:80]}")
     # Shorten the plain text, never the markup, so tags and entities stay whole.
     size = len(story.summary)
     while size > 1:
-        text = f"{heading}\n{html.escape(_shorten(story.summary, size))}"
+        text = f"{heading}\n{html.escape(_shorten(story.summary, size))}{ending}"
         excess = text_length(text) - limit
         if excess <= 0:
             return text
         size = min(size - 1, size - excess // 6)
-    return heading
+    return heading + ending
 
 
 def build_messages(briefing: Briefing, briefing_url: str, limit: int = MESSAGE_LIMIT) -> list[str]:
@@ -128,7 +137,7 @@ def build_messages(briefing: Briefing, briefing_url: str, limit: int = MESSAGE_L
         else:
             messages.append(current)
             current = block
-    footer = f'<a href="{html.escape(briefing_url)}">Read the full briefing</a>'
+    footer = f'<a href="{html.escape(briefing_url)}">Read more</a>'
     if text_length(f"{current}\n\n{footer}") <= limit:
         return [*messages, f"{current}\n\n{footer}"]
     return [*messages, current, footer]
@@ -141,6 +150,10 @@ def site_url() -> str:
     if not values.get("url"):
         raise PublishError(f"No url in {SITE_CONFIG}")
     return values["url"].rstrip("/") + values.get("baseurl", "").rstrip("/")
+
+
+def page_url(slug: str) -> str:
+    return f"{site_url()}/news/{slug}/"
 
 
 def newest_briefing() -> Path:
@@ -202,7 +215,7 @@ def publish(dry_run: bool = False) -> None:
     briefing = parse_briefing(path.read_text(encoding="utf-8"))
     if not briefing.items:
         raise PublishError(f"No items found in {path.name}")
-    messages = build_messages(briefing, f"{site_url()}/briefings/{slug}/")
+    messages = build_messages(briefing, page_url(slug))
 
     if dry_run:
         for number, message in enumerate(messages, start=1):
