@@ -65,7 +65,7 @@ todo.txt
 .ruff_cache
 .pytest_cache
 
-# Crypto service: CI needs the config and commits every briefing
+# Crypto service: the config and every briefing are committed
 !data/config.json
 !data/summaries/*.md
 !docs/_posts/*.md

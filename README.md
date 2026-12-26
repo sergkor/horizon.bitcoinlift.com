@@ -2,27 +2,40 @@
 
 A crypto news service built on [Horizon](https://github.com/Thysrael/Horizon) by Thysrael (MIT, see [LICENSE](LICENSE)). Four times a day it collects crypto news, has Claude filter, deduplicate and summarize it, publishes the briefing to GitHub Pages, and posts it to Telegram. Horizon's own README follows below.
 
+It runs on your own computer, so the API keys never leave it. GitHub only hosts the site: each pushed briefing triggers the **Deploy Pages** workflow, which needs no secrets.
+
 **Setup you must do by hand**
 
 1. Create a bot with [@BotFather](https://t.me/BotFather) and keep its token private.
 2. Add the bot to your Telegram channel as an administrator with the right to post messages.
-3. In the GitHub repository, under Settings → Secrets and variables → Actions, add three secrets: `ANTHROPIC_API_KEY`, `TELEGRAM_BOT_TOKEN`, and `TELEGRAM_CHAT_ID` (the channel ID, starting with `-100`).
-4. Under Settings → Pages, set Source to **GitHub Actions**. If you use a custom domain, set it there and update `url` and `baseurl` in `docs/_config.yml` (`baseurl` becomes `""`).
+3. Copy `.env.example` to `.env` (gitignored) and set `ANTHROPIC_API_KEY`, `TELEGRAM_BOT_TOKEN`, and `TELEGRAM_CHAT_ID` (the channel ID, starting with `-100`). Delete the lines you do not use.
+4. In the GitHub repository, under Settings → Pages, set Source to **GitHub Actions**. For a custom domain, see [CLOUDFLARE_DNS.md](CLOUDFLARE_DNS.md).
+5. Run `uv sync`, and make sure `git push` works without asking for a password.
 
-**Run it locally** (put the same three variables in `.env`, which is gitignored)
+**Run it**
 
 ```bash
-uv sync
-uv run python -m scripts.crypto_digest --hours 24      # write a briefing
-uv run python scripts/publish_telegram.py --dry-run    # preview the Telegram messages
+.venv/bin/python -m scripts.run_digest           # keep running; publish on the schedule
+.venv/bin/python -m scripts.run_digest --once    # publish one briefing now
+```
+
+Each run writes a briefing, commits and pushes it to `main`, waits until its page is live, and posts it to Telegram. If a step fails, the next run finishes it first. The schedule works only while the script is running and the computer is awake; a run missed during sleep starts after it wakes. On a Mac, put `caffeinate -i` in front of the command to prevent idle sleep.
+
+The script must be on `main`. It leaves uncommitted edits alone, but pushes any commits you have made there.
+
+To try things without publishing:
+
+```bash
+.venv/bin/python -m scripts.crypto_digest --hours 24     # write a briefing
+.venv/bin/python scripts/publish_telegram.py --dry-run   # preview the Telegram messages
 ```
 
 | What | Where |
 | --- | --- |
 | Sources, model, score threshold, category limits | `data/config.json` |
 | What counts as news, categories, writing style | `profiles/crypto-news/` |
-| Schedule | `.github/workflows/daily-summary.yml` |
-| Pipeline and Telegram publisher | `scripts/crypto_digest.py`, `scripts/publish_telegram.py` |
+| Schedule (UTC) | `SCHEDULE_UTC` in `scripts/run_digest.py` |
+| Runner, pipeline, Telegram publisher | `scripts/run_digest.py`, `scripts/crypto_digest.py`, `scripts/publish_telegram.py` |
 
 Reddit, Telegram channels, Twitter/X and OpenBB are configured but off. Enable them in `data/config.json`; Twitter/X also needs `APIFY_TOKEN` and OpenBB needs `uv sync --extra openbb`.
 
