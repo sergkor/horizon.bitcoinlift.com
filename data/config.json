@@ -1,0 +1,332 @@
+{
+  "ai": {
+    "provider": "anthropic",
+    "model": "claude-sonnet-5-6",
+    "api_key_env": "ANTHROPIC_API_KEY",
+    "temperature": 1,
+    "max_tokens": 16000,
+    "extra_body": {
+      "output_config": {
+        "effort": "low"
+      }
+    },
+    "throttle_sec": 0,
+    "analysis_concurrency": 5,
+    "enrichment_concurrency": 3,
+    "languages": [
+      "en"
+    ]
+  },
+  "processing": {
+    "profiles_dir": "profiles",
+    "default_profile": "crypto-news",
+    "profile_settings": {
+      "crypto-news": {
+        "threshold": 7.0,
+        "topic_dedup": true
+      }
+    }
+  },
+  "sources": {
+    "github": [
+      {
+        "type": "repo_releases",
+        "owner": "bitcoin",
+        "repo": "bitcoin",
+        "enabled": true,
+        "profile": "crypto-news"
+      },
+      {
+        "type": "repo_releases",
+        "owner": "ethereum",
+        "repo": "go-ethereum",
+        "enabled": true,
+        "profile": "crypto-news"
+      },
+      {
+        "type": "repo_releases",
+        "owner": "anza-xyz",
+        "repo": "agave",
+        "enabled": true,
+        "profile": "crypto-news"
+      }
+    ],
+    "hackernews": {
+      "enabled": true,
+      "fetch_top_stories": 200,
+      "min_score": 50,
+      "profile": "crypto-news"
+    },
+    "rss": [
+      {
+        "name": "CoinDesk",
+        "url": "https://www.coindesk.com/arc/outboundfeeds/rss/",
+        "enabled": true,
+        "profile": "crypto-news",
+        "content_extractor": "trafilatura"
+      },
+      {
+        "name": "Cointelegraph",
+        "url": "https://cointelegraph.com/rss",
+        "enabled": true,
+        "profile": "crypto-news",
+        "content_extractor": "trafilatura"
+      },
+      {
+        "name": "The Block",
+        "url": "https://www.theblock.co/rss.xml",
+        "enabled": true,
+        "profile": "crypto-news",
+        "content_extractor": "trafilatura"
+      },
+      {
+        "name": "Decrypt",
+        "url": "https://decrypt.co/feed",
+        "enabled": true,
+        "profile": "crypto-news",
+        "content_extractor": "trafilatura"
+      },
+      {
+        "name": "Bitcoin Magazine",
+        "url": "https://bitcoinmagazine.com/feed",
+        "enabled": true,
+        "profile": "crypto-news"
+      },
+      {
+        "name": "The Defiant",
+        "url": "https://thedefiant.io/api/feed",
+        "enabled": true,
+        "profile": "crypto-news"
+      },
+      {
+        "name": "CryptoSlate",
+        "url": "https://cryptoslate.com/feed/",
+        "enabled": true,
+        "profile": "crypto-news"
+      },
+      {
+        "name": "DL News",
+        "url": "https://www.dlnews.com/arc/outboundfeeds/rss/",
+        "enabled": true,
+        "profile": "crypto-news"
+      },
+      {
+        "name": "Ethereum Foundation Blog",
+        "url": "https://blog.ethereum.org/en/feed.xml",
+        "enabled": true,
+        "profile": "crypto-news",
+        "category": "primary"
+      },
+      {
+        "name": "Vitalik Buterin",
+        "url": "https://vitalik.eth.limo/feed.xml",
+        "enabled": true,
+        "profile": "crypto-news",
+        "category": "primary",
+        "content_extractor": "trafilatura"
+      },
+      {
+        "name": "Bitcoin Optech",
+        "url": "https://bitcoinops.org/feed.xml",
+        "enabled": true,
+        "profile": "crypto-news",
+        "category": "primary"
+      },
+      {
+        "name": "Ethereum EIPs (Last Call)",
+        "url": "https://eips.ethereum.org/rss/last-call.xml",
+        "enabled": true,
+        "profile": "crypto-news",
+        "category": "primary"
+      },
+      {
+        "name": "SEC Press Releases",
+        "url": "https://www.sec.gov/news/pressreleases.rss",
+        "enabled": true,
+        "profile": "crypto-news",
+        "category": "primary"
+      },
+      {
+        "name": "CFTC Press Releases",
+        "url": "https://www.cftc.gov/RSS/RSSGP/rssgp.xml",
+        "enabled": true,
+        "profile": "crypto-news",
+        "category": "primary",
+        "content_extractor": "trafilatura"
+      },
+      {
+        "name": "Google News: bitcoin ETF",
+        "url": "https://news.google.com/rss/search?q=%22bitcoin+ETF%22+when:1d&hl=en-US&gl=US&ceid=US:en",
+        "enabled": true,
+        "profile": "crypto-news",
+        "category": "google-news"
+      },
+      {
+        "name": "Google News: crypto regulation",
+        "url": "https://news.google.com/rss/search?q=%22crypto+regulation%22+when:1d&hl=en-US&gl=US&ceid=US:en",
+        "enabled": true,
+        "profile": "crypto-news",
+        "category": "google-news"
+      },
+      {
+        "name": "Google News: stablecoin",
+        "url": "https://news.google.com/rss/search?q=stablecoin+when:1d&hl=en-US&gl=US&ceid=US:en",
+        "enabled": true,
+        "profile": "crypto-news",
+        "category": "google-news"
+      },
+      {
+        "name": "Google News: exchange hack",
+        "url": "https://news.google.com/rss/search?q=crypto+exchange+hack+when:1d&hl=en-US&gl=US&ceid=US:en",
+        "enabled": true,
+        "profile": "crypto-news",
+        "category": "google-news"
+      }
+    ],
+    "reddit": {
+      "enabled": false,
+      "subreddits": [
+        {
+          "subreddit": "CryptoCurrency",
+          "enabled": true,
+          "sort": "top",
+          "time_filter": "day",
+          "fetch_limit": 15,
+          "min_score": 100,
+          "profile": "crypto-news"
+        },
+        {
+          "subreddit": "Bitcoin",
+          "enabled": true,
+          "sort": "top",
+          "time_filter": "day",
+          "fetch_limit": 15,
+          "min_score": 100,
+          "profile": "crypto-news"
+        },
+        {
+          "subreddit": "ethereum",
+          "enabled": true,
+          "sort": "top",
+          "time_filter": "day",
+          "fetch_limit": 15,
+          "min_score": 50,
+          "profile": "crypto-news"
+        },
+        {
+          "subreddit": "ethfinance",
+          "enabled": true,
+          "sort": "top",
+          "time_filter": "day",
+          "fetch_limit": 15,
+          "min_score": 20,
+          "profile": "crypto-news"
+        },
+        {
+          "subreddit": "defi",
+          "enabled": true,
+          "sort": "top",
+          "time_filter": "day",
+          "fetch_limit": 15,
+          "min_score": 20,
+          "profile": "crypto-news"
+        }
+      ],
+      "users": [],
+      "fetch_comments": 3
+    },
+    "telegram": {
+      "enabled": false,
+      "channels": []
+    },
+    "twitter": {
+      "enabled": false,
+      "mode": "apify",
+      "users": [],
+      "keywords": [],
+      "fetch_limit": 10,
+      "apify_token_env": "APIFY_TOKEN",
+      "profile": "crypto-news"
+    },
+    "openbb": {
+      "enabled": false,
+      "watchlists": [
+        {
+          "name": "crypto-equities",
+          "enabled": true,
+          "provider": "yfinance",
+          "fetch_limit": 10,
+          "symbols": [
+            "COIN",
+            "MSTR",
+            "MARA",
+            "RIOT"
+          ],
+          "profile": "crypto-news"
+        }
+      ]
+    }
+  },
+  "collection": {
+    "time_window_hours": 24
+  },
+  "digest": {
+    "max_items": 15,
+    "profile_order": [
+      "crypto-news"
+    ],
+    "category_groups": {
+      "markets": {
+        "name": "Markets",
+        "limit": 3,
+        "categories": [
+          "markets"
+        ]
+      },
+      "regulation": {
+        "name": "Regulation",
+        "limit": 3,
+        "categories": [
+          "regulation"
+        ]
+      },
+      "bitcoin": {
+        "name": "Bitcoin",
+        "limit": 3,
+        "categories": [
+          "bitcoin"
+        ]
+      },
+      "ethereum-l2": {
+        "name": "Ethereum & L2",
+        "limit": 3,
+        "categories": [
+          "ethereum-l2"
+        ]
+      },
+      "defi": {
+        "name": "DeFi",
+        "limit": 3,
+        "categories": [
+          "defi"
+        ]
+      },
+      "security": {
+        "name": "Security",
+        "limit": 4,
+        "categories": [
+          "security"
+        ]
+      },
+      "industry": {
+        "name": "Industry",
+        "limit": 3,
+        "categories": [
+          "industry"
+        ]
+      }
+    },
+    "default_group": "other",
+    "default_group_limit": 1
+  }
+}
