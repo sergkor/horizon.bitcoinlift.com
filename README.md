@@ -34,6 +34,7 @@ To try things without publishing:
 | --- | --- |
 | Sources, model, score threshold, category limits | `data/config.json` |
 | What counts as news, categories, writing style | `profiles/crypto-news/` |
+| Google Analytics and AdSense IDs | `docs/_config.yml`; see [ADSENSE.md](ADSENSE.md) |
 | Schedule (UTC) | `SCHEDULE_UTC` in `scripts/run_digest.py` |
 | Runner, pipeline, Telegram publisher | `scripts/run_digest.py`, `scripts/crypto_digest.py`, `scripts/publish_telegram.py` |
 

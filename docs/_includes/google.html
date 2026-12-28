@@ -1,0 +1,14 @@
+{% comment %} Google Analytics and AdSense. The IDs are in _config.yml; an empty one turns that service off. {% endcomment %}
+{% if site.google_analytics_id and site.google_analytics_id != "" %}
+<script async src="https://www.googletagmanager.com/gtag/js?id={{ site.google_analytics_id }}"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+  gtag('config', '{{ site.google_analytics_id }}');
+</script>
+{% endif %}
+{% if site.adsense_publisher_id and site.adsense_publisher_id != "" %}
+<meta name="google-adsense-account" content="ca-{{ site.adsense_publisher_id }}">
+<script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-{{ site.adsense_publisher_id }}" crossorigin="anonymous"></script>
+{% endif %}
