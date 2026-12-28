@@ -7,7 +7,7 @@ url: "https://bitcoinlift.com" # the base hostname & protocol for your site, e.g
 # These IDs are public: they appear in the source of every page.
 google_analytics_id: "G-04QRE2WNRC"
 adsense_publisher_id: "pub-8174341397709959"
-contact_email: "" # shown on the privacy page; public
+contact_email: "privacy@bitcoinlift.com" # shown on the privacy page; public
 
 # Build settings
 markdown: kramdown
