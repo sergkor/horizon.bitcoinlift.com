@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from scripts import crypto_digest as cd
+from scripts import crypto_digest as cd, drafts
 from scripts.publish_telegram import parse_briefing
 from src.models import (
     ClassificationResult, Config, ContentAnalysis, ContentArtifact, ContentBlock, ContentItem, ProcessingResult,
@@ -50,7 +50,11 @@ def service(tmp_path, monkeypatch):
 
 
 def publish(service, items):
-    return asyncio.run(service.publisher.publish(items, total_fetched=50, date="ignored"))
+    """Save a draft and approve it unchanged."""
+    saved = asyncio.run(service.publisher.publish(items, total_fetched=50, date="ignored"))
+    for draft in drafts.load_all(Path("data/drafts")):
+        cd.publish_draft(draft, service.config, service.storage, NOW)
+    return saved
 
 
 def test_briefing_is_grouped_by_topic_and_readable_by_the_telegram_step(service):
@@ -158,7 +162,61 @@ def test_window_reaches_back_to_the_previous_briefing(tmp_path, hours_ago, windo
     if hours_ago is not None:
         name = (NOW - timedelta(hours=hours_ago)).strftime("horizon-%Y-%m-%d-%H%M-en.md")
         (tmp_path / name).touch()
-    assert cd.default_window(tmp_path, NOW) == window
+    assert cd.default_window(tmp_path, [], NOW) == window
+
+
+def draft_of(*items, time=NOW):
+    return drafts.Draft(id=time.strftime(drafts.ID_FORMAT), total_fetched=9, items=list(items))
+
+
+def test_run_only_saves_a_draft(service):
+    asyncio.run(service.publisher.publish([item(1)], total_fetched=50, date="ignored"))
+    assert not Path("docs/_posts").exists() and not list(Path("data/summaries").iterdir())
+    assert drafts.load_all(Path("data/drafts"))[0].id == "2026-12-26-1205"
+
+
+def test_corrections_and_discards_reach_the_published_files(service):
+    draft = draft_of(item(1, category="markets"), item(2, category="markets"))
+    draft.edit(0, "title", "Fixed [title]")
+    draft.edit(0, "summary", "New *text* & more.")
+    draft.edit(0, "background", "Earlier event.")
+    draft.discarded = [1]
+    cd.publish_draft(draft, service.config, service.storage, NOW + timedelta(hours=3))
+
+    text = Path("data/summaries/horizon-2026-12-26-1505-en.md").read_text()
+    assert [(s.title, s.summary) for s in parse_briefing(text).items] == [("Fixed [title]", "New *text* & more.")]
+    post = Path("docs/_posts/2026-12-26-1505-summary-en.md").read_text()
+    assert "Earlier event." in post and "Story 2" not in post
+    assert draft.status == "published"
+    draft.edit(0, "background", "")
+    assert draft.text(0, "background") == ""
+
+
+def test_older_draft_approved_later_still_gets_the_newest_address(service):
+    first, second = draft_of(item(1)), draft_of(item(2), time=NOW - timedelta(hours=6))
+    cd.publish_draft(first, service.config, service.storage, NOW)
+    cd.publish_draft(second, service.config, service.storage, NOW)
+    assert (first.slug, second.slug) == ("2026-12-26-1205", "2026-12-26-1206")
+    cd.publish_draft(second, service.config, service.storage, NOW + timedelta(hours=1))
+    assert second.slug == "2026-12-26-1206"  # a repeat overwrites the same files
+
+
+def test_drafted_stories_do_not_come_back_and_set_the_window(tmp_path):
+    old = draft_of(item(1), time=NOW - timedelta(days=9))
+    recent = draft_of(item(2), item(3), time=NOW - timedelta(hours=10))
+    recent.discarded, recent.status = [0], "discarded"
+    stories = cd.earlier_stories(tmp_path, [old, recent], NOW)
+    assert [story.url for story in stories] == ["https://example.com/2", "https://example.com/3"]
+    assert cd.default_window(tmp_path, [old, recent], NOW) == 12
+
+
+def test_only_finished_drafts_are_removed(tmp_path):
+    waiting, done = (draft_of(item(1), time=NOW - timedelta(days=days)) for days in (20, 21))
+    done.status = "discarded"
+    drafts.save(tmp_path, waiting)
+    drafts.save(tmp_path, done)
+    drafts.remove_old(tmp_path, NOW)
+    assert drafts.load_all(tmp_path) == [waiting]
 
 
 def test_sources_are_split_into_short_and_long_windows(service):

@@ -68,11 +68,21 @@ TELEGRAM_CHAT_ID=-100...
 
 Only the `digest` user and root can read the file, and git ignores it.
 
-Now publish once to check everything. **This posts to the real Telegram channel and uses Claude credit:**
+Next, tell the script who approves the news. Run this, then send your bot any private message in Telegram:
+
+```bash
+.venv/bin/python -m scripts.run_digest --reviewer-id
+```
+
+Add the `TELEGRAM_REVIEWER_ID=...` line it prints to `.env`. If the service is already running, stop it first with `systemctl stop crypto-digest`.
+
+Now check everything by starting one draft. It uses Claude credit but publishes nothing:
 
 ```bash
 .venv/bin/python -m scripts.run_digest --once
 ```
+
+The stories arrive in your private chat with the bot. The buttons work once the service from step 5 is running.
 
 ## 5. Keep it running
 
@@ -100,7 +110,7 @@ systemctl daemon-reload
 systemctl enable --now crypto-digest
 ```
 
-It now starts at boot and restarts if it stops. It publishes at 05:47, 11:47, 17:47 and 23:47 UTC (`SCHEDULE_UTC` in `scripts/run_digest.py`), but the log shows the next run in the server's time zone.
+It now starts at boot and restarts if it stops. It drafts news at 05:47, 11:47, 17:47 and 23:47 UTC (`SCHEDULE_UTC` in `scripts/run_digest.py`), but the log shows the next run in the server's time zone.
 
 ## Everyday commands
 
@@ -111,7 +121,7 @@ Run as root:
 | Is it running? | `systemctl status crypto-digest` |
 | Follow the log | `journalctl -u crypto-digest -f` |
 | Stop it | `systemctl disable --now crypto-digest` |
-| Publish now | `su - digest -c 'cd ~/horizon && .venv/bin/python -m scripts.run_digest --once'` |
+| Draft now | `su - digest -c 'cd ~/horizon && .venv/bin/python -m scripts.run_digest --once'` |
 
 After you push code or schedule changes from your computer, update the VPS. Avoid doing this while a run is in progress:
 

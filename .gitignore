@@ -69,3 +69,6 @@ todo.txt
 !data/config.json
 !data/summaries/*.md
 !docs/_posts/*.md
+
+# News waiting for approval
+data/drafts/

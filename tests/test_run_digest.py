@@ -1,6 +1,7 @@
 from datetime import datetime, timezone
 import json
 import subprocess
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -35,8 +36,14 @@ def repo(tmp_path, monkeypatch):
     monkeypatch.setattr(tg, "site_url", lambda: "https://example.com")
     events = []
 
-    def generate(hours):
-        events.append("generate")
+    class Reviewer:
+        def send_new(self):
+            events.append("review")
+            return 1
+
+    def write(draft, config, storage, now):
+        events.append("write")
+        draft.slug, draft.status = SLUG, "published"
         for folder, name in (("data/summaries", f"horizon-{SLUG}-en.md"), ("docs/_posts", f"{SLUG}-summary-en.md")):
             (root / folder).mkdir(parents=True, exist_ok=True)
             (root / folder / name).write_text("briefing\n")
@@ -49,20 +56,33 @@ def repo(tmp_path, monkeypatch):
         events.append("telegram")
         tg.STATE.write_text(json.dumps({"last_published": f"horizon-{SLUG}-en.md"}))
 
-    monkeypatch.setattr(rd, "generate", generate)
+    monkeypatch.setattr(rd, "generate", lambda hours: events.append("generate"))
+    monkeypatch.setattr(rd.crypto_digest, "publish_draft", write)
+    monkeypatch.setattr(rd, "StorageManager", lambda: SimpleNamespace(load_config=lambda: None))
     monkeypatch.setattr(rd, "wait_until_live", wait)
     monkeypatch.setattr(tg, "publish", publish)
-    root_and = type("Repo", (), {"root": root, "remote": remote, "events": events})
-    return root_and
+    return type("Repo", (), {"root": root, "remote": remote, "events": events, "reviewer": Reviewer()})
 
 
-def test_run_pushes_then_waits_then_posts(repo):
+def draft():
+    return SimpleNamespace(status="review", slug=None)
+
+
+def test_a_run_only_asks_for_review(repo):
+    before = sh(repo.remote, "rev-parse", "main")
+    rd.run_once(repo.reviewer)
+    assert repo.events == ["generate", "review"]
+    assert sh(repo.remote, "rev-parse", "main") == before
+
+
+def test_approval_pushes_then_waits_then_posts(repo):
     (repo.root / "notes.txt").write_text("unfinished\n")
     (repo.root / "staged.txt").write_text("staged\n")
     sh(repo.root, "add", "staged.txt")
-    rd.run_once()
+    url = f"https://example.com/news/{SLUG}/"
+    assert rd.publish(draft()) == url
 
-    assert repo.events == ["generate", f"https://example.com/news/{SLUG}/", "telegram"]
+    assert repo.events == ["write", url, "telegram"]
     pushed = sh(repo.remote, "ls-tree", "-r", "--name-only", "main").splitlines()
     assert "data/telegram_state.json" in pushed
     # The user's own edits are neither committed nor lost.
@@ -71,31 +91,22 @@ def test_run_pushes_then_waits_then_posts(repo):
     assert (repo.root / "notes.txt").read_text() == "unfinished\n"
 
 
-def test_failed_telegram_post_is_finished_before_a_new_briefing(repo, monkeypatch):
-    publish = tg.publish
+def test_failed_post_is_finished_without_writing_again(repo, monkeypatch):
+    publish, approved = tg.publish, draft()
 
     def fail():
         raise tg.PublishError("chat not found")
 
     monkeypatch.setattr(tg, "publish", fail)
     with pytest.raises(tg.PublishError):
-        rd.run_once()
+        rd.publish(approved)
     with pytest.raises(tg.PublishError):
-        rd.run_once()
-    assert repo.events.count("generate") == 1
+        rd.run_once(repo.reviewer)
+    assert "generate" not in repo.events
 
     monkeypatch.setattr(tg, "publish", publish)
-    repo.events.clear()
-    rd.run_once()
-    assert repo.events[1:] == ["telegram", "generate"]
-
-
-def test_no_new_stories_sends_nothing(repo, monkeypatch):
-    before = sh(repo.remote, "rev-parse", "main")
-    monkeypatch.setattr(rd, "generate", lambda hours: None)
-    rd.run_once()
-    assert repo.events == []
-    assert sh(repo.remote, "rev-parse", "main") == before
+    rd.publish(approved)
+    assert repo.events.count("write") == 1 and repo.events[-1] == "telegram"
 
 
 def test_remote_commits_are_merged_in(repo, tmp_path):
@@ -106,18 +117,21 @@ def test_remote_commits_are_merged_in(repo, tmp_path):
     sh(other, "-c", "user.name=O", "-c", "user.email=o@example.com", "-c", "commit.gpgsign=false", "commit", "-qm", "r")
     sh(other, "push", "-q", "origin", "main")
     (repo.root / "notes.txt").write_text("unfinished\n")
-    rd.run_once()
+    rd.publish(draft())
     assert (repo.root / "remote.txt").exists()
     assert (repo.root / "notes.txt").read_text() == "unfinished\n"
     assert sh(repo.root, "rev-parse", "HEAD") == sh(repo.remote, "rev-parse", "main")
 
 
 def test_refuses_other_branches_and_overlapping_runs(repo):
-    with rd.single_run(), pytest.raises(rd.RunError, match="in progress"):
-        rd.run_once()
+    with rd.single_run():
+        with pytest.raises(rd.RunError, match="in progress"):
+            rd.run_once(repo.reviewer)
+        with pytest.raises(rd.RunError, match="in progress"):
+            rd.publish(draft())
     sh(repo.root, "checkout", "-qb", "feature")
     with pytest.raises(rd.RunError, match="Switch to main"):
-        rd.run_once()
+        rd.run_once(repo.reviewer)
     assert repo.events == []
 
 
@@ -146,7 +160,7 @@ def test_slots(now, latest, following):
     assert rd.next_slot(utc(now)) == utc(following)
 
 
-def test_schedule_survives_a_failed_run_and_catches_up_once(monkeypatch):
+def test_schedule_survives_a_failed_run_and_catches_up_once(monkeypatch, tmp_path):
     times = iter(["11:00", "11:46", "18:30", "18:31", "18:32", "23:48", "23:49"])
 
     class Clock(datetime):
@@ -164,14 +178,24 @@ def test_schedule_survives_a_failed_run_and_catches_up_once(monkeypatch):
 
     runs = []
 
-    def run(hours):
+    class Reviewer:
+        def send_new(self):
+            return 0
+
+        def poll(self):
+            advance()
+            raise tg.PublishError("offline")
+
+    def run(reviewer, hours):
         runs.append(Clock.current.strftime("%H:%M"))
         raise rd.RunError("offline")
 
     advance()
     monkeypatch.setattr(rd, "datetime", Clock)
-    monkeypatch.setattr(rd.time, "sleep", advance)
+    monkeypatch.setattr(rd.time, "sleep", lambda seconds: None)
+    monkeypatch.setattr(rd, "ROOT", tmp_path)
+    (tmp_path / ".git").mkdir()
     monkeypatch.setattr(rd, "run_once", run)
     with pytest.raises(KeyboardInterrupt):
-        rd.run_forever()
+        rd.run_forever(Reviewer())
     assert runs == ["18:30", "23:48"]

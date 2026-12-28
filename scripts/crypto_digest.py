@@ -4,8 +4,8 @@ Upstream Horizon groups items by source and names one digest per date. This
 runner extends it, without changing upstream files, to:
 
 - group items by the topic the crypto-news profile assigns (its first tag),
-- give every run its own files, so later runs do not overwrite earlier ones,
-- leave out stories that an earlier briefing already carried, and
+- save every run as a draft that is published only after review,
+- leave out stories that an earlier briefing or draft already carried, and
 - keep only crypto-related Hacker News stories.
 
 Usage: uv run python -m scripts.crypto_digest [--hours N]
@@ -25,12 +25,14 @@ import sys
 from dotenv import load_dotenv
 from rich.console import Console
 
+from scripts import drafts
+from scripts.drafts import LANGUAGE, Draft
 from scripts.publish_telegram import BRIEFING_NAME, briefing_time, parse_briefing
 from src.ai.errors import AIProviderUnavailableError
 from src.ai.summarizer import DailySummarizer
 from src.ai.utils import parse_json_response
 from src.common.links import encode_digest_url
-from src.models import ContentItem, SourceType
+from src.models import Config, ContentItem, SourceType
 from src.orchestrator import HorizonOrchestrator
 from src.processing.collection_window import collection_hours
 from src.processing.deduplication import format_topic_items
@@ -41,7 +43,6 @@ from src.storage.manager import StorageManager
 
 logger = logging.getLogger(__name__)
 
-LANGUAGE = "en"
 # RSS feeds with this category date posts by day or publish rarely. A window of
 # a few hours would miss them, so they get a longer one.
 PRIMARY_CATEGORY = "primary"
@@ -131,19 +132,21 @@ def limit_google_news(items: list[ContentItem], limit: int = GOOGLE_NEWS_LIMIT) 
     return [item for item in items if id(item) in kept]
 
 
-def published_stories(summaries: Path, now: datetime) -> list:
-    """Items of the briefings from the last few days, newest briefing first."""
+def earlier_stories(summaries: Path, earlier_drafts: list[Draft], now: datetime) -> list:
+    """Stories of the last few days, published or not, so none comes up for review twice."""
     since = now - timedelta(days=HISTORY_DAYS)
-    stories = []
+    stories = [story for draft in earlier_drafts if draft.time >= since for story in draft.stories()]
     for path in sorted(summaries.glob("horizon-*.md"), reverse=True):
         if BRIEFING_NAME.fullmatch(path.name) and briefing_time(path.name) >= since:
             stories.extend(parse_briefing(path.read_text(encoding="utf-8")).items)
     return stories
 
 
-def default_window(summaries: Path, now: datetime) -> int:
-    """Hours back to the previous briefing, so a failed run leaves no gap."""
+def default_window(summaries: Path, earlier_drafts: list[Draft], now: datetime) -> int:
+    """Hours back to the previous run with news, so a failed run leaves no gap."""
     times = [briefing_time(p.name) for p in summaries.glob("horizon-*.md") if BRIEFING_NAME.fullmatch(p.name)]
+    # A briefing carries its approval time; the draft says when its news was collected.
+    times = [draft.time for draft in earlier_drafts] or times
     if not times:
         return MAX_WINDOW_HOURS
     elapsed = math.ceil((now - max(times)).total_seconds() / 3600)
@@ -163,56 +166,77 @@ class CategorySummarizer(DailySummarizer):
 
 
 class CryptoPublisher(DigestPublisher):
-    """Save one briefing per run. Telegram delivery is a separate step."""
+    """Save a draft for review instead of publishing."""
 
     def __init__(self, config, storage, profiles, console, icons, now: datetime):
         super().__init__(config, storage, profiles, console, icons)
         self.now = now
-        groups = config.digest.category_groups
-        self.summarizer = CategorySummarizer(
-            profile_names={key: {"default": group.name or key} for key, group in groups.items()},
-            profile_order=list(groups),
-        )
 
     async def publish(self, items, *, total_fetched: int, date: str) -> list[PublishedDigest]:
         items = localized_items(items, LANGUAGE)
         if not items:
-            self.console.print("No new stories passed the filters; no briefing published.\n")
+            self.console.print("No new stories passed the filters; no draft saved.\n")
             return []
-        slug = self.now.strftime("%Y-%m-%d-%H%M")
-        label = long_date(self.now)
-        summary = await self.summarizer.generate_summary(items, label, total_fetched, language=LANGUAGE)
-        summary = f"# Crypto Digest - {label}\n" + summary.partition("\n")[2]
+        draft = Draft(id=self.now.strftime(drafts.ID_FORMAT), total_fetched=total_fetched, items=items)
+        drafts.save(drafts_dir(self.storage), draft)
+        self.console.print(f"{self.icons['save']} Saved draft {draft.id} for review\n", markup=False)
+        return [PublishedDigest(LANGUAGE, pages_saved=False)]
 
-        # The post comes first: Telegram links to it, so a briefing without one must not exist.
-        post = save_pages_post(summary, slug, LANGUAGE)
-        body = post.read_text(encoding="utf-8").split("---\n\n", 1)[1]
-        # The home page lists these.
-        stories = [
-            {"title": s.title, "summary": s.summary, "published": s.published, "anchor": s.anchor}
-            for s in parse_briefing(summary).items
-        ]
-        post.write_text(
-            "---\n"
-            "layout: default\n"
-            f'title: "Crypto Digest: {label}"\n'
-            f"date: {self.now.strftime('%Y-%m-%d %H:%M:00 +0000')}\n"
-            f"lang: {LANGUAGE}\n"
-            f"permalink: /news/{slug}/\n"
-            f"stories: {json.dumps(stories)}\n"  # JSON is valid YAML
-            "---\n\n" + body,
-            encoding="utf-8",
-        )
-        path = self.storage.save_daily_summary(slug, summary, language=LANGUAGE)
-        self.console.print(f"{self.icons['save']} Saved briefing to {path} and {post}\n", markup=False)
-        return [PublishedDigest(LANGUAGE, pages_saved=True)]
+
+def drafts_dir(storage: StorageManager) -> Path:
+    return storage.summaries_dir.parent / "drafts"
+
+
+def publish_draft(draft: Draft, config: Config, storage: StorageManager, now: datetime) -> None:
+    """Write the approved stories as a briefing and a site post. Safe to repeat."""
+    if not draft.slug:
+        # Telegram posts the newest briefing, so each one must be newer than the last.
+        times = [briefing_time(p.name) for p in storage.summaries_dir.glob("*.md") if BRIEFING_NAME.fullmatch(p.name)]
+        published = max([now, *(moment + timedelta(minutes=1) for moment in times)])
+        draft.slug = published.strftime(drafts.ID_FORMAT)
+        drafts.save(drafts_dir(storage), draft)
+    slug = draft.slug
+    published = datetime.strptime(slug, drafts.ID_FORMAT).replace(tzinfo=timezone.utc)
+    label = long_date(published)
+    groups = config.digest.category_groups
+    summarizer = CategorySummarizer(
+        profile_names={key: {"default": group.name or key} for key, group in groups.items()},
+        profile_order=list(groups),
+    )
+    summary = asyncio.run(summarizer.generate_summary(draft.kept, label, draft.total_fetched, language=LANGUAGE))
+    summary = f"# Crypto Digest - {label}\n" + summary.partition("\n")[2]
+
+    # The post comes first: Telegram links to it, so a briefing without one must not exist.
+    post = save_pages_post(summary, slug, LANGUAGE)
+    body = post.read_text(encoding="utf-8").split("---\n\n", 1)[1]
+    # The home page lists these.
+    stories = [
+        {"title": s.title, "summary": s.summary, "published": s.published, "anchor": s.anchor}
+        for s in parse_briefing(summary).items
+    ]
+    post.write_text(
+        "---\n"
+        "layout: default\n"
+        f'title: "Crypto Digest: {label}"\n'
+        f"date: {published:%Y-%m-%d %H:%M}:00 +0000\n"
+        f"lang: {LANGUAGE}\n"
+        f"permalink: /news/{slug}/\n"
+        f"stories: {json.dumps(stories)}\n"  # JSON is valid YAML
+        "---\n\n" + body,
+        encoding="utf-8",
+    )
+    storage.save_daily_summary(slug, summary, language=LANGUAGE)
+    draft.status = "published"
+    drafts.save(drafts_dir(storage), draft)
 
 
 class CryptoOrchestrator(HorizonOrchestrator):
     def __init__(self, config, storage, console=None, *, now: datetime | None = None):
         super().__init__(config, storage, console)
         self.now = now or datetime.now(timezone.utc)
-        self.stories = published_stories(storage.summaries_dir, self.now)
+        self.stories = earlier_stories(
+            storage.summaries_dir, drafts.load_all(drafts_dir(storage)), self.now
+        )
         self.publisher = CryptoPublisher(config, storage, self.profiles, self.console, self.icons, self.now)
 
         feeds = config.sources.rss
@@ -317,7 +341,9 @@ def main() -> None:
     now = datetime.now(timezone.utc)
     try:
         config = storage.load_config()
-        hours = collection_hours(default_window(storage.summaries_dir, now), args.hours)
+        drafts.remove_old(drafts_dir(storage), now)
+        window = default_window(storage.summaries_dir, drafts.load_all(drafts_dir(storage)), now)
+        hours = collection_hours(window, args.hours)
     except (OSError, ValueError) as exc:
         sys.exit(f"Error: {exc}")
     asyncio.run(CryptoOrchestrator(config, storage, console, now=now).run(force_hours=hours))

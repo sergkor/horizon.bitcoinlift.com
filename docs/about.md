@@ -13,17 +13,19 @@ Markets, regulation, security incidents, Bitcoin, Ethereum and layer 2 networks,
 
 ## How it is made
 
-Four times a day, software collects new stories from crypto news outlets, official blogs, regulators and developer sources. AI then:
+Several times a day, software collects new stories from crypto news outlets, official blogs, regulators and developer sources. AI then:
 
 1. scores each story for importance and drops the minor ones;
 2. removes duplicates and stories we have already covered;
-3. writes a short summary, with background where it helps.
+3. drafts a short summary, with background where it helps.
+
+An editor then reviews every draft, corrects or removes stories, and approves what is published.
 
 Each story links to its source and shows when the source published it. If nothing important happened, nothing is published.
 
 ## Accuracy
 
-Summaries are written by AI and are published without a person checking each one, so they can contain mistakes. Read the linked source before relying on anything here.
+Summaries are drafted by AI and reviewed by a person before publication, but they can still contain mistakes. Read the linked source before relying on anything here.
 
 If you find an error, write to [{{ site.contact_email }}](mailto:{{ site.contact_email }}) with a link to the story.
 

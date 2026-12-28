@@ -1,10 +1,11 @@
 """Run the crypto digest on this computer, on a schedule.
 
-Each run writes a briefing, commits and pushes it (GitHub Pages then publishes
-it), waits until the page is live, and posts it to Telegram. API keys stay in
-the local .env file.
+Each run writes a draft and sends it to the reviewer in a private Telegram chat.
+Once approved there, it is committed and pushed (GitHub Pages then publishes it)
+and, when the page is live, posted to the Telegram channel. API keys stay in the
+local .env file.
 
-Usage: .venv/bin/python -m scripts.run_digest [--once] [--hours N]
+Usage: .venv/bin/python -m scripts.run_digest [--once | --reviewer-id] [--hours N]
 """
 
 import argparse
@@ -20,13 +21,16 @@ import time
 from dotenv import load_dotenv
 import httpx
 
-from scripts import publish_telegram as telegram
+from scripts import crypto_digest, publish_telegram as telegram
+from scripts.drafts import Draft
+from scripts.review import BotApi, Reviewer, find_reviewer
+from src.storage.manager import StorageManager
 
 ROOT = Path(__file__).resolve().parents[1]
 SCHEDULE_UTC = (clock(5, 47), clock(11, 47), clock(17, 47), clock(23, 47))
 BRANCH = "main"
 BRIEFING_DIRS = ("data/summaries", "docs/_posts")
-REQUIRED = ("ANTHROPIC_API_KEY", "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID")
+REQUIRED = ("ANTHROPIC_API_KEY", "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "TELEGRAM_REVIEWER_ID")
 
 POLL_SECONDS = 30
 GENERATE_TIMEOUT = 45 * 60
@@ -92,9 +96,9 @@ def generate(hours: int | None) -> None:
     try:
         subprocess.run(command, cwd=ROOT, env=env, check=True, timeout=GENERATE_TIMEOUT)
     except subprocess.CalledProcessError as exc:
-        raise RunError(f"The briefing could not be generated (exit code {exc.returncode})") from None
+        raise RunError(f"The draft could not be generated (exit code {exc.returncode})") from None
     except subprocess.TimeoutExpired:
-        raise RunError("Generating the briefing took too long") from None
+        raise RunError("Writing the draft took too long") from None
 
 
 def pending_briefing() -> str | None:
@@ -124,6 +128,7 @@ def wait_until_live(url: str) -> None:
 
 def deliver() -> None:
     """Push, then post the newest briefing to Telegram once its page is live."""
+    commit(f"Crypto digest: {datetime.now(timezone.utc):%Y-%m-%d %H:%M UTC}", *BRIEFING_DIRS)
     sync()
     slug = pending_briefing()
     if not slug:
@@ -149,16 +154,25 @@ def single_run():
         yield
 
 
-def run_once(hours: int | None = None) -> None:
+def run_once(reviewer: Reviewer, hours: int | None = None) -> None:
     with single_run():
-        # Finish what an earlier run could not, before paying for a new briefing.
+        # Finish what an earlier run could not, before paying for a new draft.
         deliver()
-        log("Generating the briefing")
+        log("Writing a draft")
         generate(hours)
-        if commit(f"Crypto digest: {datetime.now(timezone.utc):%Y-%m-%d %H:%M UTC}", *BRIEFING_DIRS):
+        log("Draft sent for review" if reviewer.send_new() else "No new stories")
+
+
+def publish(draft: Draft) -> str:
+    """Publish an approved draft and return its address. Safe to repeat after a failure."""
+    with single_run():
+        deliver()
+        if draft.status == "review":
+            storage = StorageManager()
+            crypto_digest.publish_draft(draft, storage.load_config(), storage, datetime.now(timezone.utc))
             deliver()
-        else:
-            log("No new stories")
+    log(f"Published {draft.slug}")
+    return telegram.page_url(draft.slug)
 
 
 def latest_slot(now: datetime) -> datetime:
@@ -174,39 +188,74 @@ def next_slot(now: datetime) -> datetime:
     return min(slot for slot in slots if slot > now)
 
 
-def run_forever(hours: int | None = None) -> None:
+def run_forever(reviewer: Reviewer, hours: int | None = None) -> None:
     handled = latest_slot(datetime.now(timezone.utc))
     log(f"Scheduler started; next run at {next_slot(handled).astimezone():%a %H:%M}")
+    problem = ""
     while True:
-        # Short sleeps, so a run missed while the computer slept starts soon after it wakes.
-        time.sleep(POLL_SECONDS)
+        try:
+            try:
+                with single_run():  # a run with --once sends its draft itself
+                    reviewer.send_new()
+            except RunError:
+                pass
+            reviewer.poll()  # waits for button presses and replies
+            problem = ""
+        except Exception as exc:  # neither the network nor one bad message may stop the schedule
+            if str(exc) != problem:
+                problem = str(exc)
+                log(f"Review chat: {problem or type(exc).__name__}")
+            time.sleep(POLL_SECONDS)
+        # Checked often, so a run missed while the computer slept starts soon after it wakes.
         slot = latest_slot(datetime.now(timezone.utc))
         if slot <= handled:
             continue
         handled = slot
         try:
-            run_once(hours)
-            log("Run finished")
+            run_once(reviewer, hours)
         except Exception as exc:  # one failed run must not stop the schedule
             log(f"Run failed: {exc or type(exc).__name__}")
         log(f"Next run at {next_slot(datetime.now(timezone.utc)).astimezone():%a %H:%M}")
 
 
+def show_reviewer_id(api: BotApi) -> None:
+    print("Send your bot any private message in Telegram now. Waiting 90 seconds…", flush=True)
+    people = find_reviewer(api)
+    if not people:
+        raise RunError("No private message arrived")
+    for user_id, name in people:
+        print(f"TELEGRAM_REVIEWER_ID={user_id}   # {name}")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    parser.add_argument("--once", action="store_true", help="run now and exit, instead of on the schedule")
-    parser.add_argument("--hours", type=int, help="collection window; default: since the previous briefing")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--once", action="store_true", help="write a draft now, send it for review, and exit")
+    mode.add_argument("--reviewer-id", action="store_true", help="show the Telegram ID to put in .env, and exit")
+    parser.add_argument("--hours", type=int, help="collection window; default: since the previous draft")
     args = parser.parse_args()
 
     load_dotenv(ROOT / ".env")
-    missing = [name for name in REQUIRED if not os.environ.get(name, "").strip()]
+    required = ("TELEGRAM_BOT_TOKEN",) if args.reviewer_id else REQUIRED
+    missing = [name for name in required if not os.environ.get(name, "").strip()]
     if missing:
         sys.exit(f"Error: set {', '.join(missing)} in {ROOT / '.env'}")
+    os.chdir(ROOT)  # Horizon uses relative paths
     try:
+        api = BotApi(os.environ["TELEGRAM_BOT_TOKEN"].strip())
+        if args.reviewer_id:
+            show_reviewer_id(api)
+            return
+        try:
+            reviewer_id = int(os.environ["TELEGRAM_REVIEWER_ID"])
+        except ValueError:
+            raise RunError("TELEGRAM_REVIEWER_ID must be a number") from None
+        reviewer = Reviewer(api, reviewer_id, telegram.SUMMARIES.parent / "drafts", publish)
         if args.once:
-            run_once(args.hours)
+            run_once(reviewer, args.hours)
+            log("Your answers are handled only while the scheduler is running on this computer")
         else:
-            run_forever(args.hours)
+            run_forever(reviewer, args.hours)
     except KeyboardInterrupt:
         sys.exit("Stopped")
     except (RunError, telegram.PublishError, OSError, subprocess.SubprocessError) as exc:
