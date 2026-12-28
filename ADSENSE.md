@@ -10,25 +10,11 @@ The code is already in the site's layout. It turns on when you add your publishe
 2. Open **Sites → New site**, enter `bitcoinlift.com`, and save. If it is already listed from the old WordPress site, open it instead.
 3. Open **Account → Settings → Account information** and copy the **Publisher ID**. It looks like `pub-1234567890123456`.
 
-## 2. Add a privacy policy
+## 2. Check the privacy policy
 
-AdSense requires one, and the site does not have it yet. Create `docs/privacy.md`, starting with:
+AdSense requires one. The site's policy is in `docs/privacy.md` and linked from every page. Its advertising section appears once you add your publisher ID in step 3.
 
-```
----
-layout: default
-title: Privacy Policy
-permalink: /privacy/
----
-```
-
-It must say at least that:
-
-- third-party vendors, including Google, use cookies to serve ads based on earlier visits to this and other sites;
-- visitors can opt out of personalized ads in [Google Ads Settings](https://www.google.com/settings/ads) or at [aboutads.info](https://www.aboutads.info);
-- the site uses Google Analytics, which also sets cookies.
-
-Link to it from the bottom of `docs/index.md`: `[Privacy Policy](/privacy/)`.
+Set `contact_email` in `docs/_config.yml` to an address visitors can write to, and update the policy whenever you add a service that collects data.
 
 ## 3. Turn on the code
 
