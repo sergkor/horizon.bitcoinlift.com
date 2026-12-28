@@ -16,6 +16,7 @@ future: true # Allow future posts to be published
 plugins:
   - jekyll-feed
   - jekyll-redirect-from
+  - jekyll-sitemap
 feed:
   path: feed.xml
 exclude:
