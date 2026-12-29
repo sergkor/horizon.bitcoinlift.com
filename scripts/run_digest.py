@@ -36,10 +36,15 @@ POLL_SECONDS = 30
 GENERATE_TIMEOUT = 45 * 60
 GIT_TIMEOUT = 5 * 60
 LIVE_TIMEOUT = 15 * 60
+RETRY_AFTER = timedelta(minutes=10)
 
 
 class RunError(Exception):
     """A failure to report without a traceback."""
+
+
+class NotStarted(RunError):
+    """A run that failed before paying for a draft, so repeating it is free."""
 
 
 def log(message: str) -> None:
@@ -157,7 +162,10 @@ def single_run():
 def run_once(reviewer: Reviewer, hours: int | None = None) -> None:
     with single_run():
         # Finish what an earlier run could not, before paying for a new draft.
-        deliver()
+        try:
+            deliver()
+        except (RunError, telegram.PublishError, OSError, subprocess.SubprocessError) as exc:
+            raise NotStarted(str(exc)) from exc
         log("Writing a draft")
         generate(hours)
         log("Draft sent for review" if reviewer.send_new() else "No new stories")
@@ -192,6 +200,7 @@ def run_forever(reviewer: Reviewer, hours: int | None = None) -> None:
     handled = latest_slot(datetime.now(timezone.utc))
     log(f"Scheduler started; next run at {next_slot(handled).astimezone():%a %H:%M}")
     problem = ""
+    retry_at = None
     while True:
         try:
             try:
@@ -207,12 +216,18 @@ def run_forever(reviewer: Reviewer, hours: int | None = None) -> None:
                 log(f"Review chat: {problem or type(exc).__name__}")
             time.sleep(POLL_SECONDS)
         # Checked often, so a run missed while the computer slept starts soon after it wakes.
-        slot = latest_slot(datetime.now(timezone.utc))
-        if slot <= handled:
+        now = datetime.now(timezone.utc)
+        slot = latest_slot(now)
+        if slot <= handled and (retry_at is None or now < retry_at):
             continue
-        handled = slot
+        handled, retry_at = slot, None
         try:
             run_once(reviewer, hours)
+        except NotStarted as exc:  # for example, the network was down
+            retry_at = datetime.now(timezone.utc) + RETRY_AFTER
+            log(f"Run could not start: {exc}")
+            log(f"Trying again at {retry_at.astimezone():%a %H:%M}")
+            continue
         except Exception as exc:  # one failed run must not stop the schedule
             log(f"Run failed: {exc or type(exc).__name__}")
         log(f"Next run at {next_slot(datetime.now(timezone.utc)).astimezone():%a %H:%M}")

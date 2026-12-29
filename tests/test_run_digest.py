@@ -100,7 +100,7 @@ def test_failed_post_is_finished_without_writing_again(repo, monkeypatch):
     monkeypatch.setattr(tg, "publish", fail)
     with pytest.raises(tg.PublishError):
         rd.publish(approved)
-    with pytest.raises(tg.PublishError):
+    with pytest.raises(rd.NotStarted, match="chat not found"):
         rd.run_once(repo.reviewer)
     assert "generate" not in repo.events
 
@@ -160,8 +160,12 @@ def test_slots(now, latest, following):
     assert rd.next_slot(utc(now)) == utc(following)
 
 
-def test_schedule_survives_a_failed_run_and_catches_up_once(monkeypatch, tmp_path):
-    times = iter(["11:00", "11:46", "18:30", "18:31", "18:32", "23:48", "23:49"])
+@pytest.mark.parametrize(("error", "expected"), [
+    (rd.RunError, ["18:30", "23:48"]),  # may have cost money: wait for the next scheduled time
+    (rd.NotStarted, ["18:30", "18:41", "23:48"]),
+])
+def test_schedule_survives_failed_runs_and_repeats_only_free_ones(monkeypatch, tmp_path, error, expected):
+    times = iter(["11:00", "11:46", "18:30", "18:31", "18:39", "18:41", "18:42", "23:48", "23:49"])
 
     class Clock(datetime):
         current = None
@@ -188,7 +192,7 @@ def test_schedule_survives_a_failed_run_and_catches_up_once(monkeypatch, tmp_pat
 
     def run(reviewer, hours):
         runs.append(Clock.current.strftime("%H:%M"))
-        raise rd.RunError("offline")
+        raise error("offline")
 
     advance()
     monkeypatch.setattr(rd, "datetime", Clock)
@@ -198,4 +202,4 @@ def test_schedule_survives_a_failed_run_and_catches_up_once(monkeypatch, tmp_pat
     monkeypatch.setattr(rd, "run_once", run)
     with pytest.raises(KeyboardInterrupt):
         rd.run_forever(Reviewer())
-    assert runs == ["18:30", "23:48"]
+    assert runs == expected
