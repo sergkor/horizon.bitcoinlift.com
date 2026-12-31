@@ -5,7 +5,7 @@ baseurl: "" # the subpath of your site, e.g. /blog
 url: "https://bitcoinlift.com" # the base hostname & protocol for your site, e.g. http://example.com
 
 # These IDs are public: they appear in the source of every page.
-google_analytics_id: "G-04QRE2WNRC"
+google_analytics_id: "G-LHXDTD9HTX"
 adsense_publisher_id: "pub-8174341397709959"
 contact_email: "privacy@bitcoinlift.com" # shown on the privacy page; public
 
